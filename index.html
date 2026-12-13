@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartes anciennes : fonds de carte IGN à l'ancienne</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Cartes anciennes</h1>
+  <p>Une carte à la manière de Cassini, dessinée dans votre navigateur à partir des données actuelles de l'IGN.</p>
+</header>
+
+<main>
+  <section id="panneau">
+    <label for="recherche">Territoire</label>
+    <div class="recherche">
+      <input id="recherche" type="search" autocomplete="off"
+             placeholder="Commune, département ou parc (ex. Chartreuse, Isère, Annecy)">
+      <ul id="propositions" role="listbox" hidden></ul>
+    </div>
+    <p id="choisi" class="discret"></p>
+
+    <label for="style">Style</label>
+    <select id="style">
+      <option value="cassini" selected>Cassini (XVIIIe siècle)</option>
+      <option disabled>Carte d'école (bientôt)</option>
+      <option disabled>Panorama (bientôt)</option>
+    </select>
+
+    <label for="titre">Titre</label>
+    <input id="titre" type="text" placeholder="Nom du territoire">
+
+    <label for="vieux">Vieillissement du papier <output id="vieux_val">1</output></label>
+    <input id="vieux" type="range" min="0" max="2" step="0.1" value="1">
+    <label class="case"><input id="pliures" type="checkbox"> Pliures</label>
+
+    <label for="taille">Taille de l'image</label>
+    <select id="taille">
+      <option value="1600">Écran (1600 px)</option>
+      <option value="2400" selected>Impression A4 (2400 px)</option>
+      <option value="3600">Grand format (3600 px)</option>
+    </select>
+
+    <button id="dessiner" disabled>Dessiner la carte</button>
+    <button id="telecharger" disabled>Télécharger en PNG</button>
+    <pre id="journal" aria-live="polite"></pre>
+  </section>
+
+  <section id="apercu">
+    <canvas id="carte" width="10" height="10"></canvas>
+    <p id="vide" class="discret">Choisissez un territoire, puis « Dessiner la carte ».</p>
+  </section>
+</main>
+
+<footer>
+  Données : IGN Géoplateforme (RGE ALTI, BD TOPO, ADMIN EXPRESS), PatriNat (OFB, MNHN), licence ouverte Etalab 2.0.
+  Police IM FELL English (OFL). D'après le package R <code>fondcarto</code> de Thierry Feuillet.
+  Tout est calculé dans votre navigateur : aucune donnée n'est envoyée ailleurs.
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

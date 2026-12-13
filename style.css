@@ -1,0 +1,28 @@
+@font-face { font-family: "IM FELL English"; src: url(fonts/IMFeENrm28P.ttf) format("truetype"); font-style: normal; font-display: swap; }
+@font-face { font-family: "IM FELL English"; src: url(fonts/IMFeENit28P.ttf) format("truetype"); font-style: italic; font-display: swap; }
+
+:root { --papier: #EDE1C4; --encre: #3B2A1A; --rouge: #B04A3C; --fond: #F7F2E7; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--encre); font: 16px/1.45 Georgia, serif; }
+header { padding: 1rem 1.5rem .5rem; border-bottom: 1px solid #d8ccb0; }
+header h1 { font-family: "IM FELL English", Georgia, serif; font-weight: normal; font-size: 2.2rem; margin: 0; }
+header p { margin: .2rem 0 .5rem; }
+main { display: grid; grid-template-columns: 340px 1fr; gap: 1.5rem; padding: 1rem 1.5rem; align-items: start; }
+@media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+#panneau { display: flex; flex-direction: column; gap: .35rem; position: sticky; top: 1rem; }
+#panneau label { font-weight: bold; margin-top: .6rem; }
+#panneau label.case { font-weight: normal; margin-top: .2rem; }
+input[type=search], input[type=text], select { font: inherit; padding: .45rem .6rem; border: 1px solid #b9a98a; border-radius: 4px; background: #fffdf7; width: 100%; }
+.recherche { position: relative; }
+#propositions { position: absolute; z-index: 5; left: 0; right: 0; margin: 2px 0 0; padding: 0; list-style: none; background: #fffdf7; border: 1px solid #b9a98a; border-radius: 4px; max-height: 22rem; overflow: auto; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+#propositions li { padding: .4rem .6rem; cursor: pointer; }
+#propositions li small { display: block; color: #7a6a55; }
+#propositions li[aria-selected=true], #propositions li:hover { background: #efe5cf; }
+button { font: inherit; margin-top: .7rem; padding: .6rem; border: 0; border-radius: 4px; background: var(--encre); color: var(--papier); cursor: pointer; }
+button#telecharger { background: var(--rouge); margin-top: .3rem; }
+button:disabled { opacity: .45; cursor: default; }
+.discret { color: #7a6a55; font-size: .9rem; margin: .2rem 0; }
+#journal { font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; color: #6b5a44; max-height: 12rem; overflow: auto; margin: .5rem 0 0; }
+#apercu { min-height: 60vh; }
+#carte { max-width: 100%; height: auto; box-shadow: 0 6px 24px rgba(59,42,26,.25); display: none; }
+footer { padding: 1rem 1.5rem 2rem; font-size: .85rem; color: #7a6a55; border-top: 1px solid #d8ccb0; }
