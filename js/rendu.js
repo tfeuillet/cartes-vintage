@@ -19,8 +19,44 @@ const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 const rgba = (c, a) => { const [r, g, b] = hex(c); return `rgba(${r},${g},${b},${a})`; };
 
 // ---------------------------------------------------------------------------
+// Réglages par défaut selon la taille du territoire : une commune garde tout,
+// un département s'allège (moins de noms, pas de limites communales, hameaux
+// seulement s'ils sont étendus)
+export function reglagesParDefaut(d) {
+  const a = d.aireKm2;
+  const petit = a < 150, moyen = a < 2500;
+  return {
+    hachures: true, lignesEau: true, forets: true, rivieres: true, lacs: true, routes: true,
+    bati: true, communes: petit || (moyen && a < 800), sommets: true, legende: true,
+    nVilles: petit ? 12 : moyen ? 20 : 15,
+    nSommets: petit ? 3 : 6,
+    tailleNoms: petit ? 100 : moyen ? 85 : 75,
+    seuilHameaux: petit ? 0 : moyen ? 5 : 20,       // hectares
+    masque: 'voile', horsZone: petit,
+  };
+}
+
+// Applique les réglages : couches décochées vidées, hameaux trop petits écartés
+function appliquerReglages(d, r) {
+  const seuil = (r.seuilHameaux || 0) * 1e4;
+  const villeMin = Math.max(3e5, d.cote ** 2 * 2e-4);
+  return {
+    ...d,
+    forets: r.forets ? d.forets : [],
+    rivieres: r.rivieres ? d.rivieres : [],
+    surfaces: r.lacs ? d.surfaces : [],
+    routes: r.routes ? d.routes : [],
+    communes: r.communes ? d.communes : [],
+    sommets: r.sommets ? d.sommets : [],
+    villes: r.nVilles > 0 ? d.villes.filter(v => r.horsZone || v.dedans) : [],
+    urbain: r.bati ? d.urbain.filter(u => u.a > villeMin || u.a >= seuil) : d.urbain.filter(u => u.a > villeMin),
+  };
+}
+
 export async function dessinerCarte(canvas, d, options = {}) {
   const st = STYLES[options.style || 'cassini'];
+  const R = { ...reglagesParDefaut(d), ...(options.reglages || {}) };
+  d = appliquerReglages(d, R);
   const largeur = options.largeur || 2400;
   const force = options.vieillissement ?? st.vieillissement;
   const { bbox } = d;
@@ -64,7 +100,7 @@ export async function dessinerCarte(canvas, d, options = {}) {
   };
 
   // hachures dans le sens de la plus grande pente
-  if (d.mnt) {
+  if (d.mnt && R.hachures) {
     const ha = hachures(mntL);
     const ep = [0.11, 0.17, 0.26, 0.36], al = [0.4, 0.6, 0.8, 0.92];
     ctx.lineCap = 'round';
@@ -75,7 +111,7 @@ export async function dessinerCarte(canvas, d, options = {}) {
       ctx.stroke();
     }
     // lignes d'eau le long des côtes
-    const le = lignesEau(d.mnt, d.cote);
+    const le = R.lignesEau ? lignesEau(d.mnt, d.cote) : [];
     ctx.lineWidth = lw(0.34);
     le.forEach((segs, i) => {
       ctx.strokeStyle = rgba(st.riv, 0.95 - 0.7 * i / Math.max(1, le.length - 1));
@@ -100,13 +136,29 @@ export async function dessinerCarte(canvas, d, options = {}) {
     ctx.fill(); ctx.stroke();
   }
 
-  // zones bâties : grandes villes en rouge-brun, hameaux en lavis pointillé
+  // zones bâties : villes (grandes zones, ou communes denses) en rouge-brun,
+  // hameaux en lavis pointillé. Les polygones IGN découpent une ville en
+  // quartiers : on remplit leur union et on ne cerne que son pourtour, sinon
+  // le quadrillage des quartiers envahit la carte.
   const seuilVille = Math.max(3e5, d.cote ** 2 * 2e-4);
-  const grandes = d.urbain.filter(u => u.a > seuilVille), petites = d.urbain.filter(u => u.a <= seuilVille);
+  const estVille = u => u.a > seuilVille || u.dense;
+  const grandes = d.urbain.filter(estVille), petites = d.urbain.filter(u => !estVille(u));
+  const union = (rings, remplissage, trait, ep) => {
+    const cv = document.createElement('canvas'); cv.width = canvas.width; cv.height = canvas.height;
+    const c2 = cv.getContext('2d');
+    const trace = () => {
+      c2.beginPath();
+      for (const r of rings) { r.forEach((p, i) => i ? c2.lineTo(X(p[0]), Y(p[1])) : c2.moveTo(X(p[0]), Y(p[1]))); c2.closePath(); }
+    };
+    // pourtour seul : trait épais, puis on efface l'intérieur (traits communs compris)
+    trace(); c2.strokeStyle = trait; c2.lineWidth = 2 * ep; c2.lineJoin = 'round'; c2.stroke();
+    c2.globalCompositeOperation = 'destination-out'; c2.fillStyle = '#000'; c2.fill('nonzero');
+    c2.globalCompositeOperation = 'destination-over'; c2.fillStyle = remplissage; c2.fill('nonzero');
+    ctx.drawImage(cv, 0, 0);
+  };
   if (petites.length) {
     const tous = petites.flatMap(u => u.r);
-    chemin(tous); ctx.fillStyle = rgba(st.urbain, 0.3); ctx.fill('evenodd');
-    ctx.strokeStyle = st.encre; ctx.lineWidth = lw(0.18); ctx.stroke();
+    union(tous, rgba(st.urbain, 0.3), st.encre, lw(0.18));
     const masque = masqueRaster(tous, bbox, 1400);
     const pts = semis(masque, bbox, d.cote / 260, 0.25, alea(1756), 15000);
     ctx.fillStyle = rgba(st.encre, 0.7);
@@ -115,10 +167,7 @@ export async function dessinerCarte(canvas, d, options = {}) {
     for (const [x, y] of pts.p) { ctx.moveTo(X(x) + r, Y(y)); ctx.arc(X(x), Y(y), r, 0, 2 * Math.PI); }
     ctx.fill();
   }
-  if (grandes.length) {
-    chemin(grandes.flatMap(u => u.r)); ctx.fillStyle = rgba(st.ville_rouge, 0.62); ctx.fill('evenodd');
-    ctx.strokeStyle = st.encre; ctx.lineWidth = lw(0.2); ctx.stroke();
-  }
+  if (grandes.length) union(grandes.flatMap(u => u.r), rgba(st.ville_rouge, 0.55), st.encre, lw(0.22));
 
   // limites communales
   if (d.communes.length) {
@@ -164,20 +213,20 @@ export async function dessinerCarte(canvas, d, options = {}) {
     r.forEach((c, i) => i ? ctx.lineTo(X(c[0]), Y(c[1])) : ctx.moveTo(X(c[0]), Y(c[1])));
     ctx.closePath();
   }
-  ctx.fillStyle = rgba(st.papier, 0.45); ctx.fill('evenodd');
+  if (R.masque !== 'aucun') { ctx.fillStyle = rgba(st.papier, R.masque === 'blanc' ? 0.93 : 0.45); ctx.fill('evenodd'); }
   chemin(d.rings);
   ctx.strokeStyle = st.papier; ctx.lineWidth = lw(1.4); ctx.stroke();
   ctx.strokeStyle = st.contour; ctx.lineWidth = lw(0.6); ctx.stroke();
 
   // --- habillage : légende, échelle, nord (obstacles pour les étiquettes) ----
   const obstacles = [];
-  const legende = dessinerLegende(ctx, d, st, { ox, oy, mw, mh, mm, lw, grandes, petites, lacs });
+  const legende = R.legende && dessinerLegende(ctx, d, st, { ox, oy, mw, mh, mm, lw, grandes, petites, lacs });
   if (legende) obstacles.push(legende);
   obstacles.push(dessinerEchelle(ctx, st, { ox, oy, mw, mh, mm, s, L }));
   obstacles.push(dessinerNord(ctx, st, { ox, oy, mm }));
 
   // --- villes et sommets ------------------------------------------------------
-  const tailleTxt = 4 * mm * 0.95;
+  const tailleTxt = 4 * mm * 0.95 * R.tailleNoms / 100;
   const places = [...obstacles];
   const libre = r => r.x0 >= ox && r.x1 <= ox + mw && r.y0 >= oy && r.y1 <= oy + mh &&
     !places.some(p => r.x0 < p.x1 && r.x1 > p.x0 && r.y0 < p.y1 && r.y1 > p.y0);
@@ -214,9 +263,11 @@ export async function dessinerCarte(canvas, d, options = {}) {
   const textes = [];
 
   // grandes villes : préfectures, sous-préfectures, 3 premières
+  // une grande ville dont le chef-lieu est hors du cadre (ou sous la légende) n'est pas nommée
   const estGrande = v => /pr[ée]fecture/i.test(v.statut) || v.rang <= 3;
-  const nMax = d.aireKm2 < 150 ? 12 : d.aireKm2 < 2500 ? 28 : 40;
-  const vs = d.villes.slice(0, 400);
+  const visible = v => { const x = X(v.x), y = Y(v.y); return libre({ x0: x, x1: x + 0.1, y0: y, y1: y + 0.1 }); };
+  const nMax = R.nVilles;
+  const vs = d.villes.slice(0, 400).filter(visible);
   const sIc = d.cote / 50 * s * 0.9;                  // hauteur de l'icône (px)
   if (!d.urbain.length) {                             // îlots rouges dessinés
     const il = vs.filter(estGrande).map(v => ilot(v, d.cote));
@@ -224,9 +275,10 @@ export async function dessinerCarte(canvas, d, options = {}) {
     ctx.strokeStyle = st.encre; ctx.lineWidth = lw(0.25); ctx.stroke();
   }
   // les grandes villes d'abord (toujours écrites), puis les bourgs
-  for (const v of vs.filter(estGrande)) {
+  for (const v of vs.filter(estGrande).slice(0, Math.max(1, Math.ceil(R.nVilles / 2)))) {
     const t = etiquette([v.nom.toUpperCase()], X(v.x), Y(v.y),
-      `bold ${tailleTxt * 1.05}px ${st.police}`, [[0, 0, 'c'], [0, -tailleTxt, 'c'], [0, tailleTxt, 'c']], true);
+      `bold ${tailleTxt * 1.05}px ${st.police}`, [[0, 0, 'c'], [0, -tailleTxt, 'c'], [0, tailleTxt, 'c'],
+        [tailleTxt * 0.6, 0, 'left'], [-tailleTxt * 0.6, 0, 'right'], [0, -2 * tailleTxt, 'c'], [0, 2 * tailleTxt, 'c']]);
     if (t) textes.push(t);
   }
   let n = textes.length;
@@ -246,7 +298,7 @@ export async function dessinerCarte(canvas, d, options = {}) {
   if (icones.length) dessinerEglises(ctx, icones, sIc, st, lw);
 
   // sommets : triangle et nom en italique avec l'altitude
-  const nSom = d.aireKm2 < 150 ? 4 : 8;
+  const nSom = R.nSommets;
   let ns = 0;
   for (const p of d.sommets) {
     if (ns >= nSom) break;

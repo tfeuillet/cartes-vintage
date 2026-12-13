@@ -43,6 +43,44 @@
       <option value="3600">Grand format (3600 px)</option>
     </select>
 
+    <details id="reglages" open>
+      <summary>Réglages de la carte</summary>
+      <p class="discret">Réglés automatiquement selon la taille du territoire ; chaque changement redessine la carte sans tout retélécharger.</p>
+      <fieldset>
+        <legend>Couches</legend>
+        <label class="case"><input type="checkbox" data-r="hachures"> Relief en hachures</label>
+        <label class="case"><input type="checkbox" data-r="lignesEau"> Lignes d'eau le long des côtes</label>
+        <label class="case"><input type="checkbox" data-r="forets"> Forêts et bois</label>
+        <label class="case"><input type="checkbox" data-r="rivieres"> Rivières</label>
+        <label class="case"><input type="checkbox" data-r="lacs"> Plans d'eau</label>
+        <label class="case"><input type="checkbox" data-r="bati"> Hameaux et zones bâties</label>
+        <label class="case"><input type="checkbox" data-r="routes"> Routes principales</label>
+        <label class="case"><input type="checkbox" data-r="communes"> Limites communales</label>
+        <label class="case"><input type="checkbox" data-r="legende"> Légende</label>
+      </fieldset>
+      <fieldset>
+        <legend>Noms</legend>
+        <label>Nombre de villes et bourgs <output data-o="nVilles"></output></label>
+        <input type="range" data-r="nVilles" min="0" max="60" step="1">
+        <label>Taille des noms <output data-o="tailleNoms"></output> %</label>
+        <input type="range" data-r="tailleNoms" min="50" max="150" step="5">
+        <label class="case"><input type="checkbox" data-r="horsZone"> Noms hors du territoire</label>
+        <label>Sommets nommés <output data-o="nSommets"></output></label>
+        <input type="range" data-r="nSommets" min="0" max="15" step="1">
+      </fieldset>
+      <fieldset>
+        <legend>Allègement</legend>
+        <label>Hameaux de plus de <output data-o="seuilHameaux"></output> ha</label>
+        <input type="range" data-r="seuilHameaux" min="0" max="100" step="1">
+        <label for="masque">Hors du territoire</label>
+        <select id="masque" data-r="masque">
+          <option value="voile">Voilé</option>
+          <option value="blanc">Effacé</option>
+          <option value="aucun">Visible</option>
+        </select>
+      </fieldset>
+    </details>
+
     <button id="dessiner" disabled>Dessiner la carte</button>
     <button id="telecharger" disabled>Télécharger en PNG</button>
     <div id="progression" hidden>

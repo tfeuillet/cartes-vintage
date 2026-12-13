@@ -1,7 +1,7 @@
 // Interface : recherche du territoire, téléchargement, rendu, export PNG.
 import { chercher, geometrie } from './territoire.js';
 import { getCarto } from './donnees.js';
-import { dessinerCarte } from './rendu.js';
+import { dessinerCarte, reglagesParDefaut } from './rendu.js';
 
 const $ = id => document.getElementById(id);
 const champ = $('recherche'), liste = $('propositions'), journal = $('journal');
@@ -62,6 +62,7 @@ function choisir(r) {
   choix = r; liste.hidden = true;
   champ.value = r.libelle;
   $('choisi').textContent = r.sous;
+  $('titre').value = '';                      // le titre suit le nouveau territoire
   $('titre').placeholder = r.type === 'pnr' ? `Parc naturel régional…` : r.nom;
   $('dessiner').disabled = false;
 }
@@ -90,6 +91,7 @@ $('dessiner').addEventListener('click', async () => {
       const progres = (n, total, nom) => avance(0.06 + 0.8 * n / total, `Données IGN : ${n}/${total} couches (${nom} reçu)`);
       donnees = choix.demo ? await choix.donnees(zone, log) : await getCarto(zone, { signal: ctrl.signal, log, progres });
       cleDonnees = cle();
+      afficherReglages(reglagesParDefaut(donnees));
     }
     await rendre();
     log(`terminé en ${((performance.now() - t0) / 1000).toFixed(1)} s`);
@@ -102,6 +104,37 @@ $('dessiner').addEventListener('click', async () => {
     if (/fetch|réseau|NetworkError|Failed/i.test(e.message)) log(aideCors());
   } finally { bouton.disabled = false; }
 });
+
+// --- réglages ----------------------------------------------------------------
+const champsReglages = () => [...document.querySelectorAll('[data-r]')];
+function afficherReglages(r) {
+  for (const el of champsReglages()) {
+    const k = el.dataset.r;
+    if (el.type === 'checkbox') el.checked = !!r[k]; else el.value = r[k];
+  }
+  majSorties();
+}
+function lireReglages() {
+  if (!donnees) return {};
+  const r = {};
+  for (const el of champsReglages()) {
+    const k = el.dataset.r;
+    r[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+  }
+  return r;
+}
+function majSorties() {
+  for (const o of document.querySelectorAll('[data-o]')) o.textContent = document.querySelector(`[data-r="${o.dataset.o}"]`).value;
+}
+let minuterieRendu;
+for (const el of champsReglages()) {
+  el.addEventListener('input', majSorties);
+  el.addEventListener('change', () => {
+    if (!donnees || cleDonnees !== cle()) return;
+    clearTimeout(minuterieRendu);
+    minuterieRendu = setTimeout(() => rendre().catch(e => log(`Erreur : ${e.message}`)), 250);
+  });
+}
 
 function avance(f, texte) {
   const bloc = $('progression');
@@ -120,6 +153,7 @@ async function rendre() {
     vieillissement: +$('vieux').value,
     pliures: $('pliures').checked,
     titre: $('titre').value.trim() || undefined,
+    reglages: lireReglages(),
   });
   canvas.style.display = 'block'; $('vide').hidden = true;
   $('telecharger').disabled = false;

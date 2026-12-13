@@ -1,10 +1,9 @@
 // Accès direct, depuis le navigateur, aux services de la Géoplateforme IGN
 // (data.geopf.fr, sans clé). Repris de R/ign.R du package fondcarto.
-import { versWGS84 } from './geo.js';
+import { versWGS84, crsActuel } from './geo.js';
 
 export const URL_WFS = 'https://data.geopf.fr/wfs/ows';
 export const URL_WMSR = 'https://data.geopf.fr/wms-r';
-const CRS = 2154;
 
 // Téléchargement avec délais croissants : une requête WFS isolée peut
 // « s'endormir » côté IGN ; mieux vaut l'abandonner et la relancer.
@@ -31,7 +30,7 @@ export async function telecharger(url, { delais = [45000, 90000, 180000], type =
   throw new Error(`Le serveur IGN ne répond pas (${derniere?.message || derniere}).`);
 }
 
-const bboxCql = b => `BBOX(geometrie,${b.xmin.toFixed(0)},${b.ymin.toFixed(0)},${b.xmax.toFixed(0)},${b.ymax.toFixed(0)},'EPSG:${CRS}')`;
+const bboxCql = b => `BBOX(geometrie,${b.xmin.toFixed(0)},${b.ymin.toFixed(0)},${b.xmax.toFixed(0)},${b.ymax.toFixed(0)},'EPSG:${crsActuel()}')`;
 
 // Une couche WFS (GeoJSON, en Lambert-93), paginée par 5000 objets.
 export async function wfs(couche, { bbox, cql, props, tri, page = 5000, max = Infinity, signal, log } = {}) {
@@ -39,7 +38,7 @@ export async function wfs(couche, { bbox, cql, props, tri, page = 5000, max = In
   const objets = [];
   for (let debut = 0; ; debut += page) {
     let u = `${URL_WFS}?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=${couche}` +
-      `&OUTPUTFORMAT=application/json&SRSNAME=EPSG:${CRS}&COUNT=${page}&STARTINDEX=${debut}`;
+      `&OUTPUTFORMAT=application/json&SRSNAME=EPSG:${crsActuel()}&COUNT=${page}&STARTINDEX=${debut}`;
     if (page > max) u = u.replace(`COUNT=${page}`, `COUNT=${max}`);
     if (filtre) u += '&CQL_FILTER=' + encodeURIComponent(filtre);
     if (props) u += '&PROPERTYNAME=' + props.join(',');
@@ -78,7 +77,7 @@ export async function mntIGN(bbox, w, h, { signal, log } = {}) {
     const bb = [bbox.xmin + c0 * rx, bbox.ymax - l1 * ry, bbox.xmin + c1 * rx, bbox.ymax - l0 * ry];
     const u = `${URL_WMSR}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap` +
       `&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=normal` +
-      `&FORMAT=image/x-bil;bits=32&CRS=EPSG:${CRS}&BBOX=${bb.map(x => x.toFixed(1)).join(',')}` +
+      `&FORMAT=image/x-bil;bits=32&CRS=EPSG:${crsActuel()}&BBOX=${bb.map(x => x.toFixed(1)).join(',')}` +
       `&WIDTH=${dw}&HEIGHT=${dh}`;
     log?.(`relief IGN : dalle ${++k}/${nx * ny}`);
     const buf = await telecharger(u, { type: 'bin', signal, delais: [60000, 120000] });
@@ -106,13 +105,17 @@ export async function mntTerrarium(bbox, w, h, { signal, log } = {}) {
   const latm = (Math.min(...lats) + Math.max(...lats)) / 2;
   let z = Math.round(Math.log2(156543 * Math.cos(latm * Math.PI / 180) / resM));
   z = Math.max(5, Math.min(13, z));
-  const n = 2 ** z;
-  const tx = lon => (lon + 180) / 360 * n;
-  const ty = lat => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
-  const x0 = Math.floor(tx(Math.min(...lons))), x1 = Math.floor(tx(Math.max(...lons)));
-  const y0 = Math.floor(ty(Math.max(...lats))), y1 = Math.floor(ty(Math.min(...lats)));
-  const nt = (x1 - x0 + 1) * (y1 - y0 + 1);
-  if (nt > 150) throw new Error('Emprise trop grande pour le relief de secours');
+  // zoom réduit si l'emprise demande trop de dalles
+  let n, tx, ty, x0, x1, y0, y1, nt;
+  for (; ; z--) {
+    n = 2 ** z;
+    tx = lon => (lon + 180) / 360 * n;
+    ty = lat => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+    x0 = Math.floor(tx(Math.min(...lons))); x1 = Math.floor(tx(Math.max(...lons)));
+    y0 = Math.floor(ty(Math.max(...lats))); y1 = Math.floor(ty(Math.min(...lats)));
+    nt = (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (nt <= 150 || z <= 5) break;
+  }
   const TW = (x1 - x0 + 1) * 256, TH = (y1 - y0 + 1) * 256;
   const elev = new Float32Array(TW * TH);
   let k = 0;

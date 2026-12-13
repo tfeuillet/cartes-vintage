@@ -2,6 +2,7 @@
 // Les listes courtes (départements, parcs) sont téléchargées une fois, sans
 // géométrie ; les communes sont cherchées à la frappe.
 import { wfs } from './ign.js';
+import { choisirCrs } from './geo.js';
 
 const ADMIN = 'LIMITES_ADMINISTRATIVES_EXPRESS.LATEST:';
 const cqlTexte = s => "'" + String(s).replace(/'/g, "''") + "'";
@@ -27,12 +28,22 @@ async function chargerListesIGN() {
     ...pnr.map(f => ({ type: 'pnr', nom: f.properties.nom_site, libelle: f.properties.nom_site, sous: 'Parc naturel régional' })),
     ...pn.map(f => ({ type: 'pn', nom: f.properties.nom_site, libelle: f.properties.nom_site, sous: 'Parc national' })),
   ];
-  // prototype : métropole seulement (Lambert-93)
-  l = l.filter(x => !OUTREMER.test(x.nom) && !/^97/.test(x.code || ''));
   l.forEach(x => { x.cle = normaliser(x.libelle); });
   return l;
 }
-const OUTREMER = /Martinique|Guyane|R[ée]union|Guadeloupe|Mayotte/i;
+// projection locale (comme crs_local() de fondcarto) : d'après le code du
+// département, ou le nom du parc
+export function crsPour(choix) {
+  const dep = String(choix.dep || choix.code || '');
+  const parDep = { 971: 5490, 972: 5490, 973: 2972, 974: 2975, 976: 4471 }[dep.slice(0, 3)];
+  if (parDep) return parDep;
+  if (choix.type === 'pnr' || choix.type === 'pn') {
+    if (/Guadeloupe|Martinique/i.test(choix.nom)) return 5490;
+    if (/Guyane/i.test(choix.nom)) return 2972;
+    if (/R[ée]union/i.test(choix.nom)) return 2975;
+  }
+  return 2154;
+}
 
 // Propositions pour un texte saisi (au plus 12)
 export async function chercher(texte, signal) {
@@ -55,8 +66,8 @@ export async function chercher(texte, signal) {
   const mots = q.split(' ');
   const proches = (rl.value || []).filter(x => mots.every(m => x.cle.includes(m)) || x.code === brut)
     .sort((a, b) => (b.cle.startsWith(q) - a.cle.startsWith(q)));
-  const communes = (rc.value || []).filter(f => !/^97/.test(f.properties.code_insee_du_departement || ''))
-    .map(f => ({ type: 'commune', nom: f.properties.nom_officiel, code: f.properties.code_insee,
+  const communes = (rc.value || []).filter(f => !/^97[578]/.test(f.properties.code_insee_du_departement || ''))
+    .map(f => ({ type: 'commune', dep: f.properties.code_insee_du_departement, nom: f.properties.nom_officiel, code: f.properties.code_insee,
       libelle: `${f.properties.nom_officiel} (${f.properties.code_insee_du_departement})`,
       sous: `Commune, ${Number(f.properties.population || 0).toLocaleString('fr-FR')} hab.` }));
   return [...proches.slice(0, 6), ...communes].slice(0, 12);
@@ -70,6 +81,7 @@ export async function geometrie(choix, signal) {
     pnr: ['patrinat_pnr:pnr', `nom_site=${cqlTexte(choix.nom)}`],
     pn: ['patrinat_pn:parc_national', `nom_site=${cqlTexte(choix.nom)}`],
   }[choix.type];
+  choisirCrs(crsPour(choix));
   const f = await wfs(req[0], { cql: req[1], signal });
   if (!f.length) throw new Error(`Territoire introuvable : ${choix.libelle}`);
   const titre = choix.type === 'pnr' ? `Parc naturel régional ${avecArticle(choix.nom)}` :

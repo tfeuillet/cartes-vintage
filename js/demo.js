@@ -1,18 +1,20 @@
 // Démonstration sans les services IGN : relief réel (dalles terrarium) et
 // couches fictives. Sert aux tests hors ligne (?demo ou ?demo=cote).
-import { versL93, alea, aire } from './geo.js';
+import { versProj, choisirCrs, alea, aire } from './geo.js';
 import { mntTerrarium } from './ign.js';
 
 const LIEUX = {
   chartreuse: { lon: 5.80, lat: 45.36, rx: 14000, ry: 19000, titre: 'Massif de la Chartreuse (démonstration)' },
   caen: { lon: -0.37, lat: 49.185, rx: 4200, ry: 4600, titre: 'Ville de plaine (démonstration)', urbain: 30 },
+  reunion: { lon: 55.53, lat: -21.13, rx: 30000, ry: 24000, titre: 'La Réunion (démonstration)', crs: 2975 },
   cote: { lon: 5.45, lat: 43.24, rx: 16000, ry: 11000, titre: 'Calanques et côte provençale (démonstration)' },
 };
 
 export function choixDemo() {
   const nom = new URLSearchParams(location.search).get('demo') || 'chartreuse';
   const l = LIEUX[nom] || LIEUX.chartreuse;
-  const [cx, cy] = versL93(l.lon, l.lat);
+  choisirCrs(l.crs || 2154);
+  const [cx, cy] = versProj(l.lon, l.lat);
   const rnd = alea(7);
   const ring = [];
   for (let k = 0; k <= 48; k++) {

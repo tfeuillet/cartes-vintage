@@ -23,7 +23,9 @@ sur la Géoplateforme IGN, sans serveur intermédiaire.
 - Limites administratives : ADMIN EXPRESS (IGN, WFS)
 - Parcs : PatriNat (OFB, MNHN)
 
-Licence ouverte Etalab 2.0. Métropole uniquement pour l'instant (Lambert-93).
+Licence ouverte Etalab 2.0. Projection Lambert-93 en métropole, UTM local en outre-mer
+(Guadeloupe, Martinique, Guyane, La Réunion, Mayotte). Les trous du RGE ALTI sont
+comblés avec les Terrain Tiles (AWS Open Data).
 
 ## Utilisation en local
 

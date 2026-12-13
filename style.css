@@ -29,3 +29,7 @@ footer { padding: 1rem 1.5rem 2rem; font-size: .85rem; color: #7a6a55; border-to
 #progression { margin-top: .7rem; }
 #barre { width: 100%; height: .8rem; accent-color: var(--rouge); }
 details summary { cursor: pointer; margin-top: .4rem; }
+fieldset { border: 1px solid #d8ccb0; border-radius: 4px; margin: .5rem 0; padding: .3rem .7rem .6rem; display: flex; flex-direction: column; gap: .15rem; }
+fieldset legend { font-weight: bold; padding: 0 .3rem; }
+#panneau fieldset label { margin-top: .3rem; font-weight: normal; }
+#reglages > summary { font-weight: bold; cursor: pointer; margin-top: .8rem; }

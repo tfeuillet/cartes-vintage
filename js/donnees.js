@@ -24,7 +24,19 @@ export async function getCarto(zone, { signal, log = () => {}, progres = () => {
 
   // MNT : ~pxMnt pixels sur le plus grand côté
   const w = Math.round(pxMnt * L / cote), h = Math.round(pxMnt * H / cote);
-  const pMnt = mntIGN(bbox, w, h, { signal, log }).catch(e => {
+  const pMnt = mntIGN(bbox, w, h, { signal, log }).then(async m => {
+    // trous du RGE ALTI (intérieur de la Guyane, pays voisins…) : comblés
+    // avec les Terrain Tiles là où elles voient de la terre ; la mer reste vide
+    let nan = 0;
+    for (let i = 0; i < m.v.length; i += 13) if (Number.isNaN(m.v[i])) nan++;
+    if (nan / (m.v.length / 13) < 0.02) return m;
+    try {
+      const t = await mntTerrarium(bbox, w, h, { signal, log });
+      for (let i = 0; i < m.v.length; i++) if (Number.isNaN(m.v[i])) m.v[i] = t.v[i];
+      log('relief : trous comblés (Terrain Tiles)');
+    } catch (e) { if (signal?.aborted) throw e; }
+    return m;
+  }, e => {
     if (signal?.aborted) throw e;
     log('relief IGN indisponible : relief de secours (terrarium)');
     return mntTerrarium(bbox, w, h, { signal, log });
@@ -109,10 +121,36 @@ export async function getCarto(zone, { signal, log = () => {}, progres = () => {
     }).filter(s => s && s.z > 0 && dansAnneaux(s.x, s.y, rings)).sort((a, b) => b.z - a.z);
   }
 
+  // zones bâties des communes denses (plus de 1500 hab./km²) : ce sont des
+  // villes, même découpées en petits quartiers par l'IGN
+  const bati = urbain || [];
+  if (communes && bati.length) {
+    const denses = communes.filter(c => {
+      const a = aire(c.geometry) / 1e6;
+      return a > 0 && (+c.properties.population || 0) / a > 1500;
+    });
+    if (denses.length) {
+      const px = 1200, s = px / cote;
+      const cv = new OffscreenCanvas(Math.ceil(L * s), Math.ceil(H * s)), cx = cv.getContext('2d');
+      cx.beginPath();
+      for (const c of denses) for (const r of anneaux(c.geometry)) {
+        r.forEach((p, i) => i ? cx.lineTo((p[0] - bbox.xmin) * s, (bbox.ymax - p[1]) * s) : cx.moveTo((p[0] - bbox.xmin) * s, (bbox.ymax - p[1]) * s));
+        cx.closePath();
+      }
+      cx.fill('evenodd');
+      const img = cx.getImageData(0, 0, cv.width, cv.height);
+      for (const u of bati) {
+        const e = emprise(u.r);
+        const i = Math.floor(((e.xmin + e.xmax) / 2 - bbox.xmin) * s), j = Math.floor((bbox.ymax - (e.ymin + e.ymax) / 2) * s);
+        u.dense = i >= 0 && j >= 0 && i < cv.width && j < cv.height && img.data[4 * (j * cv.width + i) + 3] > 127;
+      }
+    }
+  }
+
   return {
     zone, rings, bbox, cote, grand, aireKm2, mnt, etat,
     rivieres: rivieres || [], surfaces: surfaces || [], forets: forets || [],
-    urbain: urbain || [], routes: routes || [],
+    urbain: bati, routes: routes || [],
     communes: (communes || []).map(c => anneaux(c.geometry)),
     villes, sommets: pics,
   };
