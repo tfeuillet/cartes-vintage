@@ -10,7 +10,7 @@ const ADMIN = 'LIMITES_ADMINISTRATIVES_EXPRESS.LATEST:';
 // seuil d'aire en degrés² (la géométrie native du WFS est en degrés)
 const deg2 = (m2, lat = 46.5) => (m2 / (111320 ** 2 * Math.cos(lat * Math.PI / 180))).toExponential(3);
 
-export async function getCarto(zone, { signal, log = () => {}, pxMnt = 1400 } = {}) {
+export async function getCarto(zone, { signal, log = () => {}, progres = () => {}, pxMnt = 1400 } = {}) {
   const rings = anneaux(zone.geom);
   const ez = emprise(rings);
   const marge = 0.04 * Math.max(ez.xmax - ez.xmin, ez.ymax - ez.ymin) + 500;
@@ -75,8 +75,12 @@ export async function getCarto(zone, { signal, log = () => {}, pxMnt = 1400 } = 
     ...o, cql: "nature IN ('Sommet','Pic','Volcan') AND toponyme IS NOT NULL", props: ['nature', 'toponyme', 'geometrie'],
   }));
 
-  const [mnt, rivieres, surfaces, forets, urbain, routes, communes, chefs, sommets] =
-    await Promise.all([pMnt, pRivieres, pSurfaces, pForets, pUrbain, pRoutes, pCommunes, pChefsLieux, pSommets]);
+  // avancement : une étape par couche reçue
+  const etapes = [[pMnt, 'relief'], [pRivieres, 'cours d’eau'], [pSurfaces, 'plans d’eau'], [pForets, 'forêts'],
+    [pUrbain, 'zones bâties'], [pRoutes, 'routes'], [pCommunes, 'communes'], [pChefsLieux, 'chefs-lieux'], [pSommets, 'sommets']];
+  let recues = 0;
+  const attendues = etapes.map(([p, nom]) => p.then(x => { progres(++recues, etapes.length, nom); return x; }));
+  const [mnt, rivieres, surfaces, forets, urbain, routes, communes, chefs, sommets] = await Promise.all(attendues);
 
   // villes : chefs-lieux classés par population (×3 dans la zone)
   let villes = [];

@@ -26,10 +26,10 @@ champ.addEventListener('input', () => {
     const ctrlLocal = ctrlRecherche = new AbortController();
     try {
       const res = await chercher(champ.value, ctrlLocal.signal);
-      if (!ctrlLocal.signal.aborted) { afficherPropositions(res); journal.textContent = ''; }
+      if (!ctrlLocal.signal.aborted) { afficherPropositions(res); if (!choix) $('choisi').textContent = ''; }
     } catch (e) {
       // une recherche remplacée par une frappe plus récente n'est pas une erreur
-      if (!ctrlLocal.signal.aborted) { console.error(e); journal.textContent = `Recherche impossible : ${e.message}\n${aideCors()}`; }
+      if (!ctrlLocal.signal.aborted) { console.error(e); $('choisi').textContent = `Recherche impossible : ${e.message}. ${aideCors()}`; }
     }
   }, 250);
 });
@@ -82,22 +82,36 @@ $('dessiner').addEventListener('click', async () => {
   const t0 = performance.now();
   try {
     if (cleDonnees !== cle()) {
+      avance(0.02, 'Contour du territoire…');
       log('territoire : contour…');
       const zone = choix.demo ? choix.zone : await geometrie(choix, ctrl.signal);
       log('territoire : ok');
-      donnees = choix.demo ? await choix.donnees(zone, log) : await getCarto(zone, { signal: ctrl.signal, log });
+      avance(0.06, 'Téléchargement des données IGN…');
+      const progres = (n, total, nom) => avance(0.06 + 0.8 * n / total, `Données IGN : ${n}/${total} couches (${nom} reçu)`);
+      donnees = choix.demo ? await choix.donnees(zone, log) : await getCarto(zone, { signal: ctrl.signal, log, progres });
       cleDonnees = cle();
     }
     await rendre();
     log(`terminé en ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    avance(1, 'Carte prête');
+    setTimeout(() => { $('progression').hidden = true; }, 1500);
   } catch (e) {
     console.error(e);
     log(`Erreur : ${e.message}`);
+    avance(null, 'Erreur : voir le détail ci-dessous');
     if (/fetch|réseau|NetworkError|Failed/i.test(e.message)) log(aideCors());
   } finally { bouton.disabled = false; }
 });
 
+function avance(f, texte) {
+  const bloc = $('progression');
+  bloc.hidden = false;
+  if (f !== null) $('barre').value = f;
+  $('etape').textContent = texte;
+}
+
 async function rendre() {
+  avance(Math.max($('barre').value, 0.88), 'Dessin de la carte…');
   log('dessin : en cours…');
   await new Promise(r => setTimeout(r, 30));     // laisse le navigateur afficher le journal
   await dessinerCarte(canvas, donnees, {
@@ -110,6 +124,7 @@ async function rendre() {
   canvas.style.display = 'block'; $('vide').hidden = true;
   $('telecharger').disabled = false;
   log('dessin : ok');
+  if ($('barre').value < 1) { avance(1, 'Carte prête'); setTimeout(() => { $('progression').hidden = true; }, 1500); }
 }
 
 $('telecharger').addEventListener('click', () => {

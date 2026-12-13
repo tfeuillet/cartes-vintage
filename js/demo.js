@@ -5,6 +5,7 @@ import { mntTerrarium } from './ign.js';
 
 const LIEUX = {
   chartreuse: { lon: 5.80, lat: 45.36, rx: 14000, ry: 19000, titre: 'Massif de la Chartreuse (démonstration)' },
+  caen: { lon: -0.37, lat: 49.185, rx: 4200, ry: 4600, titre: 'Ville de plaine (démonstration)', urbain: 30 },
   cote: { lon: 5.45, lat: 43.24, rx: 16000, ry: 11000, titre: 'Calanques et côte provençale (démonstration)' },
 };
 
@@ -20,10 +21,10 @@ export function choixDemo() {
   }
   ring[48] = ring[0];
   const zone = { type: 'demo', nom: l.titre, titre: l.titre, geom: { type: 'Polygon', coordinates: [ring] } };
-  return { type: 'demo', demo: true, nom, libelle: l.titre, sous: 'Démonstration hors ligne', zone, donnees };
+  return { type: 'demo', demo: true, nom, lieu: l, libelle: l.titre, sous: 'Démonstration hors ligne', zone, donnees: (z, log) => donnees(z, log, l) };
 }
 
-async function donnees(zone, log) {
+async function donnees(zone, log, lieu = {}) {
   const ring = zone.geom.coordinates[0];
   const xs = ring.map(c => c[0]), ys = ring.map(c => c[1]);
   const m = 0.04 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) + 500;
@@ -40,7 +41,7 @@ async function donnees(zone, log) {
   const terre = (x, y) => { const i = Math.floor((x - bbox.xmin) / L * mnt.w), j = Math.floor((bbox.ymax - y) / H * mnt.h); return !Number.isNaN(mnt.v[j * mnt.w + i]); };
   const forets = [], urbain = [], villes = [];
   for (let k = 0; k < 40; k++) { const [x, y] = P(); if (terre(x, y)) forets.push(blob(x, y, 600 + 1800 * rnd())); }
-  for (let k = 0; k < 14; k++) { const [x, y] = P(); if (terre(x, y)) urbain.push(blob(x, y, 150 + 900 * rnd())); }
+  for (let k = 0; k < (lieu.urbain || 14); k++) { const [x, y] = P(); if (terre(x, y)) urbain.push(blob(x, y, (lieu.urbain ? 400 : 150) + 900 * rnd())); }
   const noms = ['Saint-Laurent', 'Les Échelles', 'Entremont', 'Saint-Pierre', 'Miribel', 'Corbel', 'Le Sappey',
     'Proveysieux', 'Quaix', 'Sarcenas', 'Voreppe', 'La Buisse', 'Saint-Joseph', 'Pommiers', 'Saint-Christophe',
     'Montbonnot', 'Biviers', 'Saint-Ismier', 'Crolles', 'Lumbin', 'La Terrasse', 'Le Touvet', 'Chapareillan',

@@ -26,3 +26,6 @@ button:disabled { opacity: .45; cursor: default; }
 #apercu { min-height: 60vh; }
 #carte { max-width: 100%; height: auto; box-shadow: 0 6px 24px rgba(59,42,26,.25); display: none; }
 footer { padding: 1rem 1.5rem 2rem; font-size: .85rem; color: #7a6a55; border-top: 1px solid #d8ccb0; }
+#progression { margin-top: .7rem; }
+#barre { width: 100%; height: .8rem; accent-color: var(--rouge); }
+details summary { cursor: pointer; margin-top: .4rem; }

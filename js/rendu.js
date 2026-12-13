@@ -42,7 +42,10 @@ export async function dessinerCarte(canvas, d, options = {}) {
   ctx.fillStyle = st.papier; ctx.fillRect(0, 0, largeur, hauteur);
 
   // --- relief : papier teinté x ombrage x grain ------------------------------
-  if (d.mnt) ctx.drawImage(imageRelief(d.mnt, st), ox, oy, mw, mh);
+  // MNT lissé pour le dessin : le RGE ALTI fin est bruité (ville, remblais),
+  // et ce bruit, exagéré par l'ombrage, donnait un grain sombre et confus
+  const mntL = d.mnt && lisser(d.mnt, d.cote / d.mnt.w < 10 ? 4 : 2);
+  if (d.mnt) ctx.drawImage(imageRelief(mntL, st), ox, oy, mw, mh);
 
   ctx.save();
   ctx.beginPath(); ctx.rect(ox, oy, mw, mh); ctx.clip();
@@ -62,7 +65,7 @@ export async function dessinerCarte(canvas, d, options = {}) {
 
   // hachures dans le sens de la plus grande pente
   if (d.mnt) {
-    const ha = hachures(d.mnt);
+    const ha = hachures(mntL);
     const ep = [0.11, 0.17, 0.26, 0.36], al = [0.4, 0.6, 0.8, 0.92];
     ctx.lineCap = 'round';
     for (let c = 0; c < 4; c++) {
@@ -113,7 +116,7 @@ export async function dessinerCarte(canvas, d, options = {}) {
     ctx.fill();
   }
   if (grandes.length) {
-    chemin(grandes.flatMap(u => u.r)); ctx.fillStyle = rgba(st.ville_rouge, 0.9); ctx.fill('evenodd');
+    chemin(grandes.flatMap(u => u.r)); ctx.fillStyle = rgba(st.ville_rouge, 0.62); ctx.fill('evenodd');
     ctx.strokeStyle = st.encre; ctx.lineWidth = lw(0.2); ctx.stroke();
   }
 
@@ -187,7 +190,13 @@ export async function dessinerCarte(canvas, d, options = {}) {
       return { bx, r: { x0: bx - 2, x1: bx + larg + 2, y0: y + dy - ht / 2 - 2, y1: y + dy + ht / 2 + 2 } };
     };
     let choix = decalages.map(boite).find(b => libre(b.r));
-    if (!choix && force) choix = boite(decalages[0]);
+    if (!choix && force) {
+      // étiquette imposée (grande ville) : on la ramène dans le cadre
+      choix = boite(decalages[0]);
+      const dx = Math.max(0, ox + 3 - choix.r.x0) - Math.max(0, choix.r.x1 - (ox + mw - 3));
+      const dy = Math.max(0, oy + 3 - choix.r.y0) - Math.max(0, choix.r.y1 - (oy + mh - 3));
+      choix = { bx: choix.bx + dx, r: { x0: choix.r.x0 + dx, x1: choix.r.x1 + dx, y0: choix.r.y0 + dy, y1: choix.r.y1 + dy } };
+    }
     if (!choix) return null;
     const { bx, r } = choix;
     places.push(r);
@@ -273,6 +282,27 @@ export async function dessinerCarte(canvas, d, options = {}) {
 }
 
 // --- relief -----------------------------------------------------------------
+// flou 3 x 3 répété n fois, qui ignore les cellules sans donnée (mer)
+function lisser(mnt, n) {
+  const { w, h } = mnt;
+  let v = mnt.v;
+  for (let it = 0; it < n; it++) {
+    const o = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const z0 = v[j * w + i];
+      if (Number.isNaN(z0)) { o[j * w + i] = NaN; continue; }
+      let s = 0, k = 0;
+      for (let b = Math.max(0, j - 1); b <= Math.min(h - 1, j + 1); b++)
+        for (let a = Math.max(0, i - 1); a <= Math.min(w - 1, i + 1); a++) {
+          const z = v[b * w + a]; if (!Number.isNaN(z)) { s += z; k++; }
+        }
+      o[j * w + i] = s / k;
+    }
+    v = o;
+  }
+  return { ...mnt, v };
+}
+
 function quantiles(v, qs) {
   const a = [];
   for (let i = 0; i < v.length; i += 7) if (!Number.isNaN(v[i])) a.push(v[i]);
@@ -332,7 +362,7 @@ function imageRelief(mnt, st) {
   const { w, h, v } = mnt;
   let [q1, q99] = quantiles(v, [0.01, 0.99]);
   if (!(q99 - q1 >= 1)) { q1 = 0; q99 = 100; }
-  const exag = Math.min(8, Math.max(1, 800 / (q99 - q1)));
+  const exag = Math.min(4, Math.max(1, 600 / (q99 - q1)));
   const om = ombrage(mnt, exag);
   const p0 = hex(st.pal[0]), p1 = hex(st.pal[st.pal.length - 1]), na = hex(st.na);
   const rnd = alea(1789);
@@ -384,7 +414,9 @@ function hachures(mnt, nCote = 240) {
   }
   if (cand.length < 10) return [];
   const ps = cand.map(c => c[2]).sort((a, b) => a - b);
-  const ref = ps[Math.floor(0.97 * ps.length)];
+  // pente de référence : au moins 18 % ; un relief presque plat (plaine,
+  // ville) n'a donc presque pas de hachures, comme sur les cartes anciennes
+  const ref = Math.max(ps[Math.floor(0.97 * ps.length)], 0.18);
   if (!(ref > 0)) return [];
   const rnd = alea(1789);
   const out = [];
@@ -690,7 +722,7 @@ function vieillir(ctx, W, H, force, papier, pliures) {
       }
       const g = gauss(rnd);
       jaune += 0.035 * Math.max(0, g); delave += 0.03 * Math.max(0, -g);
-      const aj = Math.max(0, Math.min(0.65, force * jaune)), ad = Math.max(0, Math.min(0.6, force * delave));
+      const aj = Math.max(0, Math.min(0.45, 0.8 * force * jaune)), ad = Math.max(0, Math.min(0.5, force * delave));
       iJ.data.set([brun[0], brun[1], brun[2], aj * 255], 4 * p);
       iD.data.set([pap[0], pap[1], pap[2], ad * 255], 4 * p);
     }

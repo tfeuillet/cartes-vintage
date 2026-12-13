@@ -45,7 +45,11 @@
 
     <button id="dessiner" disabled>Dessiner la carte</button>
     <button id="telecharger" disabled>Télécharger en PNG</button>
-    <pre id="journal" aria-live="polite"></pre>
+    <div id="progression" hidden>
+      <progress id="barre" max="1" value="0"></progress>
+      <p id="etape" class="discret" aria-live="polite"></p>
+    </div>
+    <details><summary class="discret">Détail du chargement</summary><pre id="journal"></pre></details>
   </section>
 
   <section id="apercu">
