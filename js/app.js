@@ -22,12 +22,14 @@ const log = msg => {
 champ.addEventListener('input', () => {
   clearTimeout(minuterie);
   minuterie = setTimeout(async () => {
-    ctrlRecherche?.abort(); ctrlRecherche = new AbortController();
+    ctrlRecherche?.abort();
+    const ctrlLocal = ctrlRecherche = new AbortController();
     try {
-      const res = await chercher(champ.value, ctrlRecherche.signal);
-      afficherPropositions(res);
+      const res = await chercher(champ.value, ctrlLocal.signal);
+      if (!ctrlLocal.signal.aborted) { afficherPropositions(res); journal.textContent = ''; }
     } catch (e) {
-      if (!ctrlRecherche.signal.aborted) { journal.textContent = `Recherche impossible : ${e.message}\n${aideCors()}`; }
+      // une recherche remplacée par une frappe plus récente n'est pas une erreur
+      if (!ctrlLocal.signal.aborted) { console.error(e); journal.textContent = `Recherche impossible : ${e.message}\n${aideCors()}`; }
     }
   }, 250);
 });

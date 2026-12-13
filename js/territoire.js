@@ -8,47 +8,57 @@ const cqlTexte = s => "'" + String(s).replace(/'/g, "''") + "'";
 export const normaliser = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/œ/g, 'oe').toLowerCase().replace(/[-'’]/g, ' ').replace(/\s+/g, ' ').trim();
 
+// listes chargées une seule fois, sans lien avec une frappe en cours (une
+// frappe plus récente ne doit pas annuler ce chargement partagé)
 let listes = null;
-const OUTREMER = /Martinique|Guyane|R[ée]union|Guadeloupe|Mayotte/i;
-async function chargerListes(signal) {
-  if (listes) return listes;
+function chargerListes() {
+  if (!listes) listes = chargerListesIGN().catch(e => { listes = null; throw e; });
+  return listes;
+}
+async function chargerListesIGN() {
   const [deps, pnr, pn] = await Promise.all([
-    wfs(ADMIN + 'departement', { props: ['nom_officiel', 'code_insee'], signal }),
-    wfs('patrinat_pnr:pnr', { props: ['nom_site'], signal }).catch(() => []),
-    wfs('patrinat_pn:parc_national', { props: ['nom_site'], signal }).catch(() => []),
+    wfs(ADMIN + 'departement', { props: ['nom_officiel', 'code_insee'] }),
+    wfs('patrinat_pnr:pnr', { props: ['nom_site'] }).catch(() => []),
+    wfs('patrinat_pn:parc_national', { props: ['nom_site'] }).catch(() => []),
   ]);
-  listes = [
+  let l = [
     ...deps.map(f => ({ type: 'dep', nom: f.properties.nom_officiel, code: f.properties.code_insee,
       libelle: `${f.properties.nom_officiel} (${f.properties.code_insee})`, sous: 'Département' })),
     ...pnr.map(f => ({ type: 'pnr', nom: f.properties.nom_site, libelle: f.properties.nom_site, sous: 'Parc naturel régional' })),
     ...pn.map(f => ({ type: 'pn', nom: f.properties.nom_site, libelle: f.properties.nom_site, sous: 'Parc national' })),
   ];
   // prototype : métropole seulement (Lambert-93)
-  listes = listes.filter(l => !OUTREMER.test(l.nom) && !/^97/.test(l.code || ''));
-  listes.forEach(l => { l.cle = normaliser(l.libelle); });
-  return listes;
+  l = l.filter(x => !OUTREMER.test(x.nom) && !/^97/.test(x.code || ''));
+  l.forEach(x => { x.cle = normaliser(x.libelle); });
+  return l;
 }
+const OUTREMER = /Martinique|Guyane|R[ée]union|Guadeloupe|Mayotte/i;
 
 // Propositions pour un texte saisi (au plus 12)
 export async function chercher(texte, signal) {
   const q = normaliser(texte);
   if (q.length < 2) return [];
-  const l = await chargerListes(signal);
-  const mots = q.split(' ');
-  const proches = l.filter(x => mots.every(m => x.cle.includes(m)) || x.code === texte.trim())
-    .sort((a, b) => (b.cle.startsWith(q) - a.cle.startsWith(q)));
-  let communes = [];
-  try {
-    const brut = texte.trim();
-    const cql = /^\d[\dAB]\d{3}$/i.test(brut) ? `code_insee=${cqlTexte(brut.toUpperCase())}` :
-      `nom_officiel ILIKE ${cqlTexte(brut.replace(/[%_]/g, '') + '%')}`;
-    communes = (await wfs(ADMIN + 'commune', {
+  // listes et communes demandées en parallèle
+  const brut = texte.trim();
+  const cql = /^\d[\dAB]\d{3}$/i.test(brut) ? `code_insee=${cqlTexte(brut.toUpperCase())}` :
+    `nom_officiel ILIKE ${cqlTexte(brut.replace(/[%_]/g, '') + '%')}`;
+  const [rl, rc] = await Promise.allSettled([
+    chargerListes(),
+    wfs(ADMIN + 'commune', {
       cql, props: ['nom_officiel', 'code_insee', 'code_insee_du_departement', 'population'],
       tri: 'population DESC', max: 8, signal,
-    })).filter(f => !/^97/.test(f.properties.code_insee_du_departement || '')).map(f => ({ type: 'commune', nom: f.properties.nom_officiel, code: f.properties.code_insee,
+    }),
+  ]);
+  if (signal?.aborted) throw new Error('Annulé');
+  // ni les listes ni les communes : le service IGN est injoignable
+  if (rl.status === 'rejected' && rc.status === 'rejected') throw rc.reason;
+  const mots = q.split(' ');
+  const proches = (rl.value || []).filter(x => mots.every(m => x.cle.includes(m)) || x.code === brut)
+    .sort((a, b) => (b.cle.startsWith(q) - a.cle.startsWith(q)));
+  const communes = (rc.value || []).filter(f => !/^97/.test(f.properties.code_insee_du_departement || ''))
+    .map(f => ({ type: 'commune', nom: f.properties.nom_officiel, code: f.properties.code_insee,
       libelle: `${f.properties.nom_officiel} (${f.properties.code_insee_du_departement})`,
       sous: `Commune, ${Number(f.properties.population || 0).toLocaleString('fr-FR')} hab.` }));
-  } catch (e) { if (signal?.aborted) throw e; }
   return [...proches.slice(0, 6), ...communes].slice(0, 12);
 }
 
